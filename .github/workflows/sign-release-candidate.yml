@@ -1,6 +1,9 @@
 name: Sign Android 0.1.6 candidate
 on:
   workflow_dispatch:
+  push:
+    branches: [release/0.1.6-candidate]
+    paths: ['.github/workflows/sign-release-candidate.yml']
 permissions:
   contents: read
 jobs:
