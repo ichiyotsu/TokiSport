@@ -1,0 +1,87 @@
+name: Publish TokiSport 0.1.6 once
+on:
+  push:
+    branches: [release/0.1.6-candidate]
+    paths: ['.github/workflows/publish-0.1.6.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: tokisport-publish-0.1.6
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'ichiyotsu/TokiSport' && github.ref == 'refs/heads/release/0.1.6-candidate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: Verify and publish the pinned signed candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=ichiyotsu/TokiSport
+          tag=v0.1.6
+          target=7fa22004b8e4c92f7f1a71f535c16b1e0bc47ff5
+          run=51270453391
+          artifact=17635179227
+          archive_sha=be3a367db657810fb9923f7bbfcadc037fee29c80fc25219b7b1363b26b95a2c
+          apk_sha=3d4f977ed798a94454bfd6653ad194fec97b129c2dff0d3a292ef587c0548048
+          cert_sha=1081fd64629ecde41ff9d0b8aec751f6b9aade40dd19008f4f521e3d84f117a7
+          [[ "$(git rev-parse HEAD^)" == "$target" ]]
+          [[ "$(gh api "repos/$repo/actions/runs/$run" --jq '.conclusion')" == success ]]
+          manifest="$(gh api "repos/$repo/actions/artifacts/$artifact")"
+          jq -e --argjson id "$artifact" --argjson run "$run" --arg sha "$target" --arg digest "sha256:$archive_sha" '.id == $id and .name == "TokiSport-0.1.6-SIGNED-candidate" and .expired == false and .digest == $digest and .workflow_run.id == $run and .workflow_run.head_sha == $sha and .workflow_run.head_branch == "release/0.1.6-candidate"' <<< "$manifest" >/dev/null
+          # Confirm both names are unused before creating anything.
+          set +e
+          git ls-remote --exit-code --tags "https://github.com/$repo.git" "refs/tags/$tag" >/dev/null
+          tag_status=$?
+          set -e
+          [[ "$tag_status" == 2 ]]
+          [[ "$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.tag_name == "v0.1.6") | .id')" == "" ]]
+          gh api "repos/$repo/releases/tags/v0.1.5" --jq '.assets[] | select(.name == "TokiSport-0.1.5.apk") | .name' | grep -Fx TokiSport-0.1.5.apk
+          mkdir -p verified published
+          gh api "repos/$repo/actions/artifacts/$artifact/zip" > candidate.zip
+          printf '%s  candidate.zip\n' "$archive_sha" | sha256sum -c -
+          unzip -p candidate.zip TokiSport-0.1.6.apk > verified/TokiSport-0.1.6.apk
+          apk=verified/TokiSport-0.1.6.apk
+          printf '%s  %s\n' "$apk_sha" "$apk" | sha256sum -c -
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          report=$("$tools/apksigner" verify --verbose --print-certs "$apk")
+          printf '%s\n' "$report"
+          grep -Fqx 'Number of signers: 1' <<< "$report"
+          count=$(grep -Ec 'certificate SHA-256 digest: [a-fA-F0-9]{64}$' <<< "$report")
+          [[ "$count" -ge 1 ]]
+          while IFS= read -r line; do digest="${line##* }"; [[ "${digest,,}" == "$cert_sha" ]]; done < <(grep -E 'certificate SHA-256 digest: [a-fA-F0-9]{64}$' <<< "$report")
+          badging=$("$tools/aapt" dump badging "$apk")
+          grep "^package: name='com.tokisport.app' versionCode='7' versionName='0.1.6' " <<< "$badging"
+          cat > release-notes.md <<'NOTES'
+          **重要：本版更换签名，无法覆盖安装 0.1.5 或更早版本。请先备份需要保留的本地比赛数据和收藏，再卸载旧版并安装新版。卸载会清除旧版应用的数据。**
+
+          1. Android 顶栏、底栏、列表及配色统一为 Codesign Beta，采用原生 Material 3 Expressive 组件，移除装饰性玻璃模糊。
+          2. 新增赛事搜索及本地收藏，重启后保留收藏状态。
+          3. 支持手动导入符合 schema 1 的比赛 JSON，导入数据独立标记、不会覆盖原积分榜。
+          4. 数据来源仍为内置快照和本地导入，暂不提供实时比分服务。
+
+          Android 16 及以上。
+          NOTES
+          # Draft first, then check the uploaded file before exposing the release.
+          gh release create "$tag" "$apk" --repo "$repo" --target "$target" --title "0.1.6" --notes-file release-notes.md --draft
+          mkdir -p draft-check
+          gh release download "$tag" --repo "$repo" --pattern TokiSport-0.1.6.apk --dir draft-check
+          printf '%s  draft-check/TokiSport-0.1.6.apk\n' "$apk_sha" | sha256sum -c -
+          gh release edit "$tag" --repo "$repo" --draft=false --latest
+          gh release view "$tag" --repo "$repo" --json tagName,isDraft,isPrerelease,targetCommitish,assets,url
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$target" ]]
+          curl --fail --location --retry 3 "https://github.com/$repo/releases/download/$tag/TokiSport-0.1.6.apk" -o published/TokiSport-0.1.6.apk
+          printf '%s  published/TokiSport-0.1.6.apk\n' "$apk_sha" | sha256sum -c -
+          echo "Published and re-downloaded verified TokiSport-0.1.6.apk"
