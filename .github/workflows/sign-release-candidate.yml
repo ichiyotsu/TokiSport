@@ -1,0 +1,79 @@
+name: Sign Android 0.1.6 candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sign-candidate:
+    if: github.repository == 'ichiyotsu/TokiSport' && github.ref == 'refs/heads/release/0.1.6-candidate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+      - name: Build and test unsigned release
+        run: gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace
+      - name: Sign with dedicated TokiSport release key
+        shell: bash
+        env:
+          TOKISPORT_KEYSTORE_BASE64: ${{ secrets.TOKISPORT_KEYSTORE_BASE64 }}
+          TOKISPORT_STORE_PASSWORD: ${{ secrets.TOKISPORT_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          set +x
+          if [[ -z "$TOKISPORT_KEYSTORE_BASE64" || -z "$TOKISPORT_STORE_PASSWORD" ]]; then
+            echo "Required TokiSport release signing secrets are not configured." >&2
+            exit 1
+          fi
+          umask 077
+          secret_dir="$(mktemp -d "$RUNNER_TEMP/tokisport-signing.XXXXXX")"
+          trap 'rm -rf -- "$secret_dir"' EXIT
+          printf '%s' "$TOKISPORT_KEYSTORE_BASE64" | base64 --decode > "$secret_dir/release.p12"
+          printf '%s\n' "$TOKISPORT_STORE_PASSWORD" > "$secret_dir/password"
+          unset TOKISPORT_KEYSTORE_BASE64 TOKISPORT_STORE_PASSWORD
+          chmod 600 "$secret_dir/release.p12" "$secret_dir/password"
+          build_tools="$ANDROID_HOME/build-tools/37.0.0"
+          unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
+          mkdir -p release-out
+          "$build_tools/zipalign" -P 16 -f 4 "$unsigned" "$secret_dir/aligned.apk"
+          "$build_tools/apksigner" sign \
+            --ks "$secret_dir/release.p12" --ks-type PKCS12 \
+            --ks-key-alias tokisport-release \
+            --ks-pass "file:$secret_dir/password" --key-pass "file:$secret_dir/password" \
+            --out release-out/TokiSport-0.1.6.apk "$secret_dir/aligned.apk"
+      - name: Verify public signing certificate, package, version and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          build_tools="$ANDROID_HOME/build-tools/37.0.0"
+          apk="release-out/TokiSport-0.1.6.apk"
+          "$build_tools/zipalign" -c -P 16 4 "$apk"
+          report=$("$build_tools/apksigner" verify --verbose --print-certs "$apk")
+          printf '%s\n' "$report"
+          grep -Fqx 'Number of signers: 1' <<< "$report"
+          digest_count=$(grep -Ec 'certificate SHA-256 digest: [a-fA-F0-9]{64}$' <<< "$report")
+          [[ "$digest_count" -ge 1 ]]
+          while IFS= read -r line; do
+            digest="${line##* }"
+            [[ "${digest,,}" == '1081fd64629ecde41ff9d0b8aec751f6b9aade40dd19008f4f521e3d84f117a7' ]]
+          done < <(grep -E 'certificate SHA-256 digest: [a-fA-F0-9]{64}$' <<< "$report")
+          badging=$("$build_tools/aapt" dump badging "$apk")
+          printf '%s\n' "$badging" | grep "^package: name='com.tokisport.app' versionCode='7' versionName='0.1.6' "
+          (cd release-out && sha256sum TokiSport-0.1.6.apk | tee TokiSport-0.1.6.apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TokiSport-0.1.6-SIGNED-candidate
+          path: |
+            release-out/TokiSport-0.1.6.apk
+            release-out/TokiSport-0.1.6.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
