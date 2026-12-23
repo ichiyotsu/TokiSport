@@ -22,6 +22,7 @@ enum class Source(val label: String, val role: String) {
     GOOGLE_SPORTS("Google Sports", "比分 · 积分榜"),
     ZHIBO8("直播吧", "比分 · 阵容"),
     DONGQIUDI("懂球帝", "比分 · 阵容交叉核对"),
+    MANUAL("手动导入", "用户提供的本地比分 · 未交叉核实"),
 }
 
 /** 一场比赛（对应 Google Sports 的 games 页签条目）。 */

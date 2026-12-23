@@ -11,6 +11,38 @@ class SourceSettings(context: Context) {
     private val prefs = context.getSharedPreferences("tokisport_prefs", Context.MODE_PRIVATE)
 
     val enabled = mutableStateOf(load())
+    val imported = mutableStateOf(readStoredImports())
+    val favorites = mutableStateOf(prefs.getStringSet("favorite_matches", emptySet())?.toSet() ?: emptySet())
+
+    fun setFavorite(key: String, selected: Boolean) {
+        val next = if (selected) favorites.value + key else favorites.value - key
+        prefs.edit().putStringSet("favorite_matches", next).apply()
+        favorites.value = next
+    }
+
+    private fun readStoredImports(): List<ImportedMatch> = runCatching {
+        decodeImports(prefs.getString("imported_matches", null) ?: "{\"schema\":1,\"matches\":[]}", SnapshotData.tournaments)
+    }.getOrDefault(emptyList())
+
+    fun importMatches(text: String): Int {
+        val next = decodeImports(text, SnapshotData.tournaments)
+        val previous = imported.value
+        val oldByKey = previous.associateBy { importIdentity(it.tournamentId, it.match) }
+        val toAdd = next.filter { row ->
+            val old = oldByKey[importIdentity(row.tournamentId, row.match)]
+            require(old == null || old == row) { "导入记录与已有手动比分冲突；未保存任何变更。" }
+            old == null
+        }
+        val combined = previous + toAdd
+        require(combined.size <= MAX_IMPORTED_MATCHES) { "手动比分最多保存 ${MAX_IMPORTED_MATCHES} 条。" }
+        val serialized = encodeImports(combined)
+        require(serialized.toByteArray(Charsets.UTF_8).size <= MAX_IMPORT_BYTES) { "所有手动记录的合计大小超过 512 KiB。" }
+        require(prefs.edit().putString("imported_matches", serialized).commit()) {
+            "存储失败，原有记录未修改。"
+        }
+        imported.value = combined
+        return toAdd.size
+    }
 
     private fun load(): Set<Source> =
         Source.entries.filter { prefs.getBoolean(key(it), true) }.toSet()

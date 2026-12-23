@@ -33,14 +33,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -856,44 +854,14 @@ private fun MatchHero(
     onOpenTeam: (TeamRecord) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val dark = LocalDarkTheme.current
     val homeWin = match.homeScore > match.awayScore
     val awayWin = match.awayScore > match.homeScore
-    val homeColor = home?.let { Color(it.color) } ?: scheme.primary
-    val awayColor = away?.let { Color(it.color) } ?: scheme.primary
     val goals = remember(match) { parseGoalInfo(match) }
-    val heroShape = RoundedCornerShape(16.dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp)
-            .clip(heroShape),
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        shape = MaterialTheme.shapes.large,
+        color = scheme.surfaceContainer,
     ) {
-        // 模糊渐变层（matchParentSize 兄弟层，不参与尺寸测量）：渐变放大 1.25 倍再模糊，避免边缘透底。
-        Box(
-            Modifier
-                .matchParentSize()
-                .graphicsLayer { scaleX = 1.25f; scaleY = 1.25f }
-                .blur(28.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            homeColor.copy(alpha = 0.80f),
-                            scheme.primary.copy(alpha = 0.45f),
-                            awayColor.copy(alpha = 0.80f),
-                        ),
-                    ),
-                ),
-        )
-        // 对比 veil：深色压黑、浅色压白，保证两套主题下文字可读。
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(
-                    if (dark) Color.Black.copy(alpha = 0.30f)
-                    else Color.White.copy(alpha = 0.38f),
-                ),
-        )
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

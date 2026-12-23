@@ -4,6 +4,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -25,7 +28,7 @@ import com.tokisport.app.R
 //   页底深色纯黑 #000000 / 浅色纯白 #FFFFFF，卡片 #1C1C1E / #F2F2F4，
 //   高阶表面 #2C2C2E / #E9E9ED，次级文字 #8E8E93 / #6E6E73，错误红 #FF3B30。
 //   主色保留 TokiSport 自己的种子紫 #6750A4 派生（TokiMusic 的米色是播放键品牌色，不移植）。
-// - 玻璃：玻璃是唯一 chrome 外观（见 Glass.kt），加强档 32dp + 45% veil 给标题头与底栏。
+// - Codesign Beta：原生 Material 3 Expressive 标题与底栏，无玻璃层。
 // - 全局字体 Inter（可变字体，内嵌）+ Noto Sans SC 中文回退（不变）；
 //   队伍分数专用字体 Google Sans Flex（ScoreFontFamily），只用于比分与积分数字（不变）。
 // - 圆角阶梯与 MD3 默认 Shapes 一致：4 / 8 / 12 / 16 / 28 / 全圆。
@@ -174,14 +177,16 @@ private val LightScheme = lightColorScheme(
     scrim = Color(0xFF000000),
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TokiSportTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val scheme = if (dark) DarkScheme else LightScheme
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = scheme,
         typography = AppTypography,
         shapes = AppShapes,
+        motionScheme = MotionScheme.expressive(),
     ) {
         // MD3E 主题不默认提供 LocalContentColor，根部显式给 onSurface，避免深色下黑字。
         CompositionLocalProvider(

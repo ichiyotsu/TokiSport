@@ -5,15 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material.icons.rounded.SportsSoccer
@@ -21,8 +16,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -43,9 +38,13 @@ import com.tokisport.app.ui.StandingsScreen
 import com.tokisport.app.ui.TeamDetailScreen
 import com.tokisport.app.ui.TokiSportTheme
 import com.tokisport.app.ui.TournamentChipRow
-import com.tokisport.app.ui.tokiPageColor
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import com.tokisport.app.data.matchKey
+import com.tokisport.app.data.withImports
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,10 +75,15 @@ private sealed interface Dest {
 @Composable
 private fun TokiSportApp(settings: SourceSettings) {
     val dataSource = remember { com.tokisport.app.data.SnapshotSportsDataSource() }
-    val tournaments = remember { dataSource.tournaments() }
+    val base = remember { dataSource.tournaments() }
+    val imported by settings.imported
+    val tournaments = remember(base, imported) { withImports(base, imported) }
     val enabled by settings.enabled
+    val favorites by settings.favorites
 
     var tab by remember { mutableStateOf(Tab.ARENA) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var tournamentId by remember { mutableStateOf(tournaments.first().id) }
     var stack by remember { mutableStateOf<List<Dest>>(emptyList()) }
     val current = stack.lastOrNull()
@@ -88,8 +92,8 @@ private fun TokiSportApp(settings: SourceSettings) {
     val mergedAll = remember(tournaments, enabled) {
         tournaments.map { Merger.merged(it, enabled) }
     }
-    val labelsByTournament = remember(mergedAll) {
-        mergedAll.associate { t ->
+    val labelsByTournament = remember(tournaments) {
+        tournaments.associate { t ->
             t.id to (t.teams.associate { it.id to "${it.flag} ${it.nameCn}" } + t.extraTeamLabels)
         }
     }
@@ -99,35 +103,55 @@ private fun TokiSportApp(settings: SourceSettings) {
 
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
 
-    val hazeState = rememberHazeState()
-    // 标题头实测高度（含状态栏）回传后作内容顶部留白；未测得前用 状态栏 + 64dp 兜底。
-    var headerHeight by remember { mutableStateOf(0.dp) }
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val contentTop = if (headerHeight > 0.dp) headerHeight else statusTop + 64.dp
-    val contentBottom = if (current == null) 96.dp else 24.dp
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(tokiPageColor()),
-    ) {
-        // 内容根：注册为 Haze 内容源，标题头与底栏的玻璃从这里采样（TokiMusic 同款结构）。
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(hazeState),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = contentTop, bottom = contentBottom),
-            ) {
+    Scaffold(
+        topBar = {
+            OverlayTitleHeader(
+                title = when (val dest = current) {
+                    null -> tab.label
+                    is Dest.Focus -> mergedOf(dest.tournamentId).name
+                    is Dest.Team -> dest.team.nameCn
+                    is Dest.Match -> "比赛详情"
+                    Dest.Profile -> "我的"
+                },
+                onBack = if (current != null) ({ pop() }) else null,
+                trailing = when (val dest = current) {
+                    null -> { { AvatarButton(onClick = { push(Dest.Profile) }) } }
+                    is Dest.Match -> { {
+                        val key = matchKey(dest.tournamentId, dest.match)
+                        val selected = key in favorites
+                        IconToggleButton(checked = selected, onCheckedChange = { settings.setFavorite(key, it) }) {
+                            Icon(
+                                if (selected) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                contentDescription = if (selected) "取消收藏比赛" else "收藏比赛",
+                            )
+                        }
+                    } }
+                    else -> null
+                },
+            )
+        },
+        bottomBar = {
+            if (current == null) {
+                FloatingNavBar(
+                    entries = Tab.entries.map { NavEntry(it.icon, it.label) },
+                    selectedIndex = Tab.entries.indexOf(tab),
+                    onSelect = { tab = Tab.entries[it] },
+                )
+            }
+        },
+    ) { insets ->
+        Box(Modifier.fillMaxSize().padding(insets)) {
                 when (val dest = current) {
                     null -> when (tab) {
                         Tab.ARENA -> ArenaScreen(
                             tournaments = mergedAll,
                             labelsByTournament = labelsByTournament,
                             enabled = enabled,
+                            favorites = favorites,
+                            query = query,
+                            favoritesOnly = favoritesOnly,
+                            onQueryChange = { query = it },
+                            onFavoritesOnlyChange = { favoritesOnly = it },
                             onOpenProfile = { push(Dest.Profile) },
                             onOpenFocus = { push(Dest.Focus(it.id)) },
                             onOpenMatch = { t, m -> push(Dest.Match(t.id, m)) },
@@ -178,40 +202,10 @@ private fun TokiSportApp(settings: SourceSettings) {
                     Dest.Profile -> ProfileScreen(
                         enabled = enabled,
                         onToggle = { source, on -> settings.setEnabled(source, on) },
+                        onImport = { settings.importMatches(it) },
+                        importedCount = imported.size,
                     )
                 }
-            }
-        }
-        // 统一标题头（strong 玻璃）：一级页标题 + 右侧头像进「我的」；二级页带返回 chip。
-        OverlayTitleHeader(
-            title = when (val dest = current) {
-                null -> tab.label
-                is Dest.Focus -> mergedOf(dest.tournamentId).name
-                is Dest.Team -> dest.team.nameCn
-                is Dest.Match -> "比赛详情"
-                Dest.Profile -> "我的"
-            },
-            hazeState = hazeState,
-            onHeightMeasured = { headerHeight = it },
-            onBack = if (current != null) ({ pop() }) else null,
-            trailing = if (current == null) {
-                { AvatarButton(hazeState = hazeState, onClick = { push(Dest.Profile) }) }
-            } else {
-                null
-            },
-        )
-        // 悬浮底栏（TokiMusic 口径：纯图标、灰紫 pill、加强档玻璃），只在一级页显示。
-        if (current == null) {
-            FloatingNavBar(
-                entries = Tab.entries.map { NavEntry(it.icon, it.label) },
-                selectedIndex = Tab.entries.indexOf(tab),
-                onSelect = { tab = Tab.entries[it] },
-                hazeState = hazeState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 8.dp),
-            )
         }
     }
 }

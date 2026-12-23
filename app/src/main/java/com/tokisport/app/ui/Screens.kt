@@ -16,6 +16,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import com.tokisport.app.data.filteredMatches
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
@@ -546,7 +553,7 @@ fun LeagueBlock(
                     MatchRow(
                         match, teamsById, labels, enabled,
                         onClick = { onMatchClick(match) },
-                        showAttribution = false,
+                        showAttribution = true,
                     )
                     if (index < groupMatches.lastIndex) {
                         HorizontalDivider(
@@ -575,6 +582,11 @@ fun ArenaScreen(
     tournaments: List<Tournament>,
     labelsByTournament: Map<String, Map<String, String>>,
     enabled: Set<Source>,
+    favorites: Set<String>,
+    query: String,
+    favoritesOnly: Boolean,
+    onQueryChange: (String) -> Unit,
+    onFavoritesOnlyChange: (Boolean) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenFocus: (Tournament) -> Unit,
     onOpenMatch: (Tournament, MatchResult) -> Unit,
@@ -583,8 +595,39 @@ fun ArenaScreen(
         NoSourceState(onOpenProfile)
         return
     }
-    val headline = tournaments.firstOrNull()
+    val filtered = remember(tournaments, labelsByTournament, query, favorites, favoritesOnly) {
+        tournaments.map { t ->
+            t.copy(matches = filteredMatches(t, labelsByTournament[t.id].orEmpty(), query, favorites, favoritesOnly))
+        }.filter { it.matches.isNotEmpty() }
+    }
+    val headline = if (query.isBlank() && !favoritesOnly) tournaments.firstOrNull { it.matches.isNotEmpty() } else null
     LazyColumn(modifier = Modifier.padding(horizontal = 24.dp)) {
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("搜索比赛、球队或赛事") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) IconButton(onClick = { onQueryChange("") }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "清除搜索")
+                    }
+                },
+                singleLine = true,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !favoritesOnly, onClick = { onFavoritesOnlyChange(false) }, label = { Text("全部") })
+                FilterChip(selected = favoritesOnly, onClick = { onFavoritesOnlyChange(true) }, label = { Text("收藏") })
+            }
+            Text("本地快照 / 手动比分 · 非实时", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (filtered.isEmpty()) Text(
+                if (favoritesOnly) "暂无符合筛选条件的收藏比赛，可在比赛详情收藏。" else "没有符合条件的比赛。",
+                modifier = Modifier.padding(vertical = 16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         // 顶部头条
         if (headline != null) {
             item {
@@ -597,7 +640,7 @@ fun ArenaScreen(
         }
         // 按联赛分栏：每项赛事一个小圆角统一块（赛事头 + 阶段 + 全部比赛成绩），
         // 块内只展示数据——无介绍文案、无来源标注；块间留距。
-        tournaments.forEachIndexed { index, tournament ->
+        filtered.forEachIndexed { index, tournament ->
             item {
                 Spacer(Modifier.height(if (index == 0) 16.dp else 20.dp))
                 LeagueBlock(
@@ -605,7 +648,7 @@ fun ArenaScreen(
                     teamsById = tournament.teams.associateBy { it.id },
                     labels = labelsByTournament[tournament.id] ?: emptyMap(),
                     enabled = enabled,
-                    onMatchClick = { match -> onOpenMatch(tournament, match) },
+                    onMatchClick = { match -> onOpenMatch(tournaments.first { it.id == tournament.id }, match) },
                 )
             }
         }
@@ -705,6 +748,11 @@ fun StandingsScreen(
 ) {
     if (enabled.isEmpty()) {
         NoSourceState(onOpenProfile)
+        return
+    }
+    if (tournament.teams.isEmpty()) {
+        Text("已启用数据源没有该赛事的积分记录。", modifier = Modifier.padding(24.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     // 小组制赛事（group 形如「A组」）：按组出表，组内排序，名次为组内名次；
