@@ -42,8 +42,9 @@ jobs:
           trap 'rm -rf -- "$secret_dir"' EXIT
           printf '%s' "$TOKISPORT_KEYSTORE_BASE64" | base64 --decode > "$secret_dir/release.p12"
           printf '%s\n' "$TOKISPORT_STORE_PASSWORD" > "$secret_dir/password"
+          cp -- "$secret_dir/password" "$secret_dir/key-password"
           unset TOKISPORT_KEYSTORE_BASE64 TOKISPORT_STORE_PASSWORD
-          chmod 600 "$secret_dir/release.p12" "$secret_dir/password"
+          chmod 600 "$secret_dir/release.p12" "$secret_dir/password" "$secret_dir/key-password"
           build_tools="$ANDROID_HOME/build-tools/37.0.0"
           unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
           mkdir -p release-out
@@ -51,7 +52,7 @@ jobs:
           "$build_tools/apksigner" sign \
             --ks "$secret_dir/release.p12" --ks-type PKCS12 \
             --ks-key-alias tokisport-release \
-            --ks-pass "file:$secret_dir/password" --key-pass "file:$secret_dir/password" \
+            --ks-pass "file:$secret_dir/password" --key-pass "file:$secret_dir/key-password" \
             --out release-out/TokiSport-0.1.6.apk "$secret_dir/aligned.apk"
       - name: Verify public signing certificate, package, version and checksum
         shell: bash
