@@ -1,0 +1,36 @@
+name: Prepare Android 0.1.6 candidate
+on:
+  push:
+    branches: [release/0.1.6-candidate]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+      - name: Verify public previous APK signing certificate
+        run: |
+          curl --fail --retry 3 --location https://github.com/ichiyotsu/TokiSport/releases/download/v0.1.5/TokiSport-0.1.5.apk -o "$RUNNER_TEMP/previous.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/previous.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$RUNNER_TEMP/previous.apk" | grep '^package:'
+      - run: gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace
+      - name: Verify candidate package metadata
+        run: |
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging app/build/outputs/apk/release/app-release-unsigned.apk | grep '^package:'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TokiSport-0.1.6-UNSIGNED-candidate
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 7
