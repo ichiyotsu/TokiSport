@@ -80,8 +80,8 @@ fun GroupedRow(
     ) {
         ListItem(
             headlineContent = { Text(title) },
-            supportingContent = subtitle?.let { { Text(it) } },
-            leadingContent = icon?.let { { Icon(it, contentDescription = null) } },
+            supportingContent = if (subtitle != null) ({ Text(subtitle) }) else null,
+            leadingContent = if (icon != null) ({ Icon(icon, contentDescription = null) }) else null,
             trailingContent = trailing,
             modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),

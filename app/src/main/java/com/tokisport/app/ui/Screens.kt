@@ -504,7 +504,7 @@ fun rankLabelQualifies(team: TeamRecord): Boolean =
 /**
  * 竞技页联赛块（本轮口径）：一个赛事 = 一个统一容器，小圆角（形状阶梯 small 8dp），
  * 赛事头行 + 各阶段小节 + 比赛行全在同一圆角面内，内部细分隔线，块间留距。
- * 块内只展示数据：不放介绍文案、不放来源标注（比赛行 showAttribution = false）。
+ * 块内展示比分及来源（区分原有数据与用户手动导入）。
  */
 @Composable
 fun LeagueBlock(
@@ -639,7 +639,7 @@ fun ArenaScreen(
             }
         }
         // 按联赛分栏：每项赛事一个小圆角统一块（赛事头 + 阶段 + 全部比赛成绩），
-        // 块内只展示数据——无介绍文案、无来源标注；块间留距。
+        // 块内显示数据、来源，不重复介绍文案；块间留距。
         filtered.forEachIndexed { index, tournament ->
             item {
                 Spacer(Modifier.height(if (index == 0) 16.dp else 20.dp))
